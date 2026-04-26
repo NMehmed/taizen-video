@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://tizen.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/tizen" id="https://taizen.app" version="1.0.0" view_modes="maximized">
+  <access origin="*" subdomains="true"></access>
+  <tizen:application id="taizenvideo.app" package="taizenvideo" required_version="5.0"/>
+  <content src="index.html"/>
+  <feature name="http://tizen.org/feature/network.wifi"/>
+  <feature name="http://tizen.org/feature/tv.inputcontroller"/>
+  <icon src="res/icon.png"/>
+  <name>Taizen Video</name>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
+  <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+  <tizen:profile name="tv"/>
+  <tizen:setting screen-orientation="landscape" context-menu="enable" background-support="disable" encrypt="disable" install-location="auto" hwkey-event="enable"/>
+</widget>

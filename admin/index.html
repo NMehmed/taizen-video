@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Taizen Video — Admin Panel</title>
+<style>
+:root {
+  --bg-primary: #0f0f1a;
+  --bg-secondary: #1a1a2e;
+  --bg-card: #16213e;
+  --accent: #7c3aed;
+  --accent-light: #a78bfa;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --danger: #ef4444;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --radius: 12px;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:var(--bg-primary); color:var(--text-primary); min-height:100vh; }
+
+/* Login */
+.login-container { display:flex; align-items:center; justify-content:center; min-height:100vh; }
+.login-box { background:var(--bg-secondary); padding:48px; border-radius:var(--radius); width:400px; box-shadow:0 20px 60px rgba(0,0,0,.5); }
+.login-box h1 { text-align:center; margin-bottom:8px; font-size:1.8rem; }
+.login-box p { text-align:center; color:var(--text-secondary); margin-bottom:32px; }
+.form-group { margin-bottom:20px; }
+.form-group label { display:block; margin-bottom:6px; font-size:.875rem; color:var(--text-secondary); }
+.form-group input { width:100%; padding:12px 16px; background:var(--bg-primary); border:1px solid #334155; border-radius:8px; color:var(--text-primary); font-size:1rem; outline:none; transition:border-color .2s; }
+.form-group input:focus { border-color:var(--accent); }
+.btn { padding:12px 24px; border:none; border-radius:8px; cursor:pointer; font-size:1rem; font-weight:600; transition:all .2s; display:inline-flex; align-items:center; gap:8px; }
+.btn-primary { background:var(--accent); color:#fff; width:100%; }
+.btn-primary:hover { background:#6d28d9; }
+.btn-danger { background:var(--danger); color:#fff; }
+.btn-sm { padding:8px 16px; font-size:.875rem; }
+.btn-ghost { background:transparent; border:1px solid #475569; color:var(--text-secondary); }
+.btn-ghost:hover { border-color:var(--accent-light); color:var(--text-primary); }
+.error { color:var(--danger); font-size:.875rem; margin-top:8px; text-align:center; }
+
+/* Layout */
+.app-layout { display:flex; min-height:100vh; }
+.sidebar { width:240px; background:var(--bg-secondary); padding:24px 0; display:flex; flex-direction:column; border-right:1px solid #1e293b; }
+.sidebar h2 { padding:0 24px 24px; font-size:1.3rem; border-bottom:1px solid #1e293b; margin-bottom:16px; }
+.sidebar nav a { display:flex; align-items:center; gap:12px; padding:12px 24px; color:var(--text-secondary); text-decoration:none; transition:all .2s; cursor:pointer; font-size:.95rem; }
+.sidebar nav a:hover, .sidebar nav a.active { color:var(--text-primary); background:rgba(124,58,237,.15); border-right:3px solid var(--accent); }
+.sidebar .user-info { margin-top:auto; padding:16px 24px; border-top:1px solid #1e293b; font-size:.85rem; color:var(--text-secondary); }
+.main-content { flex:1; padding:32px; overflow-y:auto; }
+.main-content h1 { margin-bottom:24px; font-size:1.6rem; }
+
+/* Cards grid */
+.cards-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:20px; }
+.card { background:var(--bg-card); border-radius:var(--radius); padding:24px; position:relative; transition:transform .2s; }
+.card:hover { transform:translateY(-2px); }
+.card .avatar { font-size:3rem; margin-bottom:12px; }
+.card h3 { margin-bottom:4px; }
+.card .meta { color:var(--text-secondary); font-size:.85rem; margin-bottom:16px; }
+.card .actions { display:flex; gap:8px; }
+
+/* Video cards */
+.video-card .status-badge { display:inline-block; padding:3px 10px; border-radius:20px; font-size:.75rem; font-weight:600; margin-bottom:12px; }
+.video-card .status-badge.ready { background:rgba(34,197,94,.15); color:var(--success); }
+.video-card .status-badge.processing { background:rgba(245,158,11,.15); color:var(--warning); }
+.video-card .status-badge.error { background:rgba(239,68,68,.15); color:var(--danger); }
+.video-card .duration { color:var(--text-secondary); font-size:.85rem; }
+
+/* Modal */
+.modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; z-index:100; }
+.modal { background:var(--bg-secondary); border-radius:var(--radius); padding:32px; width:500px; max-width:90vw; max-height:90vh; overflow-y:auto; }
+.modal h2 { margin-bottom:24px; }
+.modal .form-group { margin-bottom:16px; }
+
+/* Upload progress */
+.progress-bar { width:100%; height:6px; background:#334155; border-radius:3px; margin-top:12px; overflow:hidden; }
+.progress-bar .fill { height:100%; background:var(--accent); border-radius:3px; transition:width .3s; }
+
+/* Access checkboxes */
+.access-list label { display:flex; align-items:center; gap:12px; padding:12px; margin-bottom:8px; background:var(--bg-primary); border-radius:8px; cursor:pointer; }
+.access-list input[type=checkbox] { width:20px; height:20px; accent-color:var(--accent); }
+.access-list .avatar { font-size:1.5rem; }
+
+/* Empty state */
+.empty-state { text-align:center; padding:60px 20px; color:var(--text-secondary); }
+.empty-state .icon { font-size:4rem; margin-bottom:16px; }
+
+/* Top bar */
+.top-bar { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; }
+</style>
+</head>
+<body>
+
+<!-- Login Screen -->
+<div id="loginScreen" class="login-container">
+  <div class="login-box">
+    <h1>📺 Taizen Admin</h1>
+    <p>Video streaming management</p>
+    <div class="form-group">
+      <label>Email</label>
+      <input type="email" id="loginEmail" value="admin@taizen.local">
+    </div>
+    <div class="form-group">
+      <label>Password</label>
+      <input type="password" id="loginPassword" value="admin123">
+    </div>
+    <button class="btn btn-primary" onclick="doLogin()">Sign In</button>
+    <div id="loginError" class="error"></div>
+  </div>
+</div>
+
+<!-- App Layout -->
+<div id="appLayout" class="app-layout" style="display:none">
+  <div class="sidebar">
+    <h2>📺 Taizen</h2>
+    <nav>
+      <a class="active" onclick="showSection('profiles')" id="nav-profiles">👶 Profiles</a>
+      <a onclick="showSection('videos')" id="nav-videos">🎬 Videos</a>
+    </nav>
+    <div class="user-info">Logged in as <strong>Admin</strong></div>
+  </div>
+  <div class="main-content">
+
+    <!-- Profiles Section -->
+    <div id="section-profiles">
+      <div class="top-bar">
+        <h1>Children Profiles</h1>
+        <button class="btn btn-primary btn-sm" onclick="openAddProfile()">+ Add Profile</button>
+      </div>
+      <div id="profilesGrid" class="cards-grid"></div>
+    </div>
+
+    <!-- Videos Section -->
+    <div id="section-videos" style="display:none">
+      <div class="top-bar">
+        <h1>Video Library</h1>
+        <button class="btn btn-primary btn-sm" onclick="openUploadModal()">+ Upload Video</button>
+      </div>
+      <div id="videosGrid" class="cards-grid"></div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Add Profile Modal -->
+<div id="profileModal" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <h2 id="profileModalTitle">Add Profile</h2>
+    <div class="form-group">
+      <label>Name</label>
+      <input type="text" id="profileName" placeholder="Child's name">
+    </div>
+    <div class="form-group">
+      <label>Avatar (emoji)</label>
+      <input type="text" id="profileAvatar" placeholder="🧒" maxlength="4">
+    </div>
+    <div class="form-group">
+      <label>4-Digit PIN</label>
+      <input type="password" id="profilePin" placeholder="1234" maxlength="4">
+    </div>
+    <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:24px">
+      <button class="btn btn-ghost" onclick="closeModal('profileModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveProfile()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Upload Video Modal -->
+<div id="uploadModal" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <h2>Upload Video</h2>
+    <div class="form-group">
+      <label>Video File (MP4, MKV, AVI)</label>
+      <input type="file" id="videoFile" accept="video/*">
+    </div>
+    <div class="form-group">
+      <label>Title</label>
+      <input type="text" id="videoTitle" placeholder="Video title">
+    </div>
+    <div class="form-group">
+      <label>Description</label>
+      <input type="text" id="videoDesc" placeholder="Optional description">
+    </div>
+    <div id="uploadProgress" style="display:none">
+      <div class="progress-bar"><div class="fill" id="uploadFill" style="width:0%"></div></div>
+      <p style="text-align:center;margin-top:8px;color:var(--text-secondary)" id="uploadStatus">Uploading...</p>
+    </div>
+    <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:24px">
+      <button class="btn btn-ghost" onclick="closeModal('uploadModal')">Cancel</button>
+      <button class="btn btn-primary" id="uploadBtn" onclick="uploadVideo()">Upload</button>
+    </div>
+  </div>
+</div>
+
+<!-- Access Control Modal -->
+<div id="accessModal" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <h2>Manage Access</h2>
+    <p style="color:var(--text-secondary);margin-bottom:20px">Select which profiles can watch this video:</p>
+    <div id="accessList" class="access-list"></div>
+    <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:24px">
+      <button class="btn btn-ghost" onclick="closeModal('accessModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveAccess()">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';
+let token = localStorage.getItem('taizen_token');
+let profiles = [];
+let videos = [];
+let editingProfileId = null;
+let accessVideoId = null;
+
+// Auto-login
+if (token) {
+  showApp();
+} 
+
+async function api(method, path, body = null, isForm = false) {
+  const opts = {
+    method,
+    headers: { 'Authorization': 'Bearer ' + token },
+  };
+  if (body && !isForm) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  if (body && isForm) {
+    delete opts.headers['Content-Type'];
+    opts.body = body;
+  }
+  const res = await fetch(API + path, opts);
+  if (res.status === 401) { logout(); }
+  return res.json();
+}
+
+async function doLogin() {
+  const email = document.getElementById('loginEmail').value;
+  const password = document.getElementById('loginPassword').value;
+  try {
+    const res = await fetch(API + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await res.json();
+    if (data.token) {
+      token = data.token;
+      localStorage.setItem('taizen_token', token);
+      showApp();
+    } else {
+      document.getElementById('loginError').textContent = data.message || 'Login failed';
+    }
+  } catch (e) {
+    document.getElementById('loginError').textContent = 'Connection error';
+  }
+}
+
+function logout() {
+  token = null;
+  localStorage.removeItem('taizen_token');
+  document.getElementById('loginScreen').style.display = 'flex';
+  document.getElementById('appLayout').style.display = 'none';
+}
+
+async function showApp() {
+  document.getElementById('loginScreen').style.display = 'none';
+  document.getElementById('appLayout').style.display = 'flex';
+  await loadProfiles();
+  await loadVideos();
+}
+
+function showSection(name) {
+  document.querySelectorAll('[id^="section-"]').forEach(el => el.style.display = 'none');
+  document.getElementById('section-' + name).style.display = 'block';
+  document.querySelectorAll('.sidebar nav a').forEach(a => a.classList.remove('active'));
+  document.getElementById('nav-' + name).classList.add('active');
+}
+
+// === PROFILES ===
+async function loadProfiles() {
+  profiles = await api('GET', '/api/profiles');
+  renderProfiles();
+}
+
+function renderProfiles() {
+  const children = profiles.filter(p => p.type === 'child');
+  const grid = document.getElementById('profilesGrid');
+  if (children.length === 0) {
+    grid.innerHTML = '<div class="empty-state"><div class="icon">👶</div><p>No profiles yet. Add a child profile to get started.</p></div>';
+    return;
+  }
+  grid.innerHTML = children.map(p => `
+    <div class="card">
+      <div class="avatar">${p.avatar || '👶'}</div>
+      <h3>${p.name}</h3>
+      <div class="meta">Child profile</div>
+      <div class="actions">
+        <button class="btn btn-ghost btn-sm" onclick="openEditProfile('${p.id}')">Edit</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteProfile('${p.id}','${p.name}')">Delete</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function openAddProfile() {
+  editingProfileId = null;
+  document.getElementById('profileModalTitle').textContent = 'Add Profile';
+  document.getElementById('profileName').value = '';
+  document.getElementById('profileAvatar').value = '';
+  document.getElementById('profilePin').value = '';
+  document.getElementById('profileModal').style.display = 'flex';
+}
+
+async function openEditProfile(id) {
+  const p = profiles.find(x => x.id === id);
+  editingProfileId = id;
+  document.getElementById('profileModalTitle').textContent = 'Edit Profile';
+  document.getElementById('profileName').value = p.name;
+  document.getElementById('profileAvatar').value = p.avatar;
+  document.getElementById('profilePin').value = '';
+  document.getElementById('profileModal').style.display = 'flex';
+}
+
+async function saveProfile() {
+  const name = document.getElementById('profileName').value.trim();
+  const avatar = document.getElementById('profileAvatar').value.trim() || '👶';
+  const pin = document.getElementById('profilePin').value.trim();
+  if (!name || !pin || pin.length !== 4) { alert('Name and 4-digit PIN required'); return; }
+
+  if (editingProfileId) {
+    const body = { name, avatar };
+    if (pin) body.pin = pin;
+    await api('PUT', '/api/profiles/' + editingProfileId, body);
+  } else {
+    await api('POST', '/api/profiles', { name, avatar, pin });
+  }
+  closeModal('profileModal');
+  await loadProfiles();
+}
+
+async function deleteProfile(id, name) {
+  if (!confirm('Delete profile "' + name + '"?')) return;
+  await api('DELETE', '/api/profiles/' + id);
+  await loadProfiles();
+}
+
+// === VIDEOS ===
+async function loadVideos() {
+  videos = await api('GET', '/api/videos');
+  renderVideos();
+}
+
+function renderVideos() {
+  const grid = document.getElementById('videosGrid');
+  if (videos.length === 0) {
+    grid.innerHTML = '<div class="empty-state"><div class="icon">🎬</div><p>No videos yet. Upload a video to get started.</p></div>';
+    return;
+  }
+  grid.innerHTML = videos.map(v => `
+    <div class="card video-card">
+      <span class="status-badge ${v.status}">${v.status}</span>
+      <h3>${v.title}</h3>
+      <div class="meta">${v.description || 'No description'}</div>
+      ${v.duration ? '<div class="duration">⏱ ' + Math.floor(v.duration/60) + ':' + String(v.duration%60).padStart(2,'0') + '</div>' : ''}
+      <div class="actions" style="margin-top:12px">
+        <button class="btn btn-ghost btn-sm" onclick="openAccessModal('${v.id}')">👥 Access</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteVideo('${v.id}','${v.title}')">Delete</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function openUploadModal() {
+  document.getElementById('videoFile').value = '';
+  document.getElementById('videoTitle').value = '';
+  document.getElementById('videoDesc').value = '';
+  document.getElementById('uploadProgress').style.display = 'none';
+  document.getElementById('uploadBtn').disabled = false;
+  document.getElementById('uploadModal').style.display = 'flex';
+}
+
+async function uploadVideo() {
+  const file = document.getElementById('videoFile').files[0];
+  const title = document.getElementById('videoTitle').value.trim();
+  if (!file || !title) { alert('File and title required'); return; }
+
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('title', title);
+  formData.append('description', document.getElementById('videoDesc').value.trim());
+
+  document.getElementById('uploadProgress').style.display = 'block';
+  document.getElementById('uploadBtn').disabled = true;
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', API + '/api/videos/upload');
+  xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+
+  xhr.upload.onprogress = (e) => {
+    if (e.lengthComputable) {
+      const pct = Math.round((e.loaded / e.total) * 100);
+      document.getElementById('uploadFill').style.width = pct + '%';
+      document.getElementById('uploadStatus').textContent = 'Uploading... ' + pct + '%';
+    }
+  };
+
+  xhr.onload = () => {
+    if (xhr.status === 201 || xhr.status === 200) {
+      document.getElementById('uploadStatus').textContent = 'Upload complete! Transcoding...';
+      closeModal('uploadModal');
+      loadVideos();
+      // Auto-refresh to show status change
+      const interval = setInterval(async () => {
+        await loadVideos();
+        const v = videos.find(x => x.id === JSON.parse(xhr.responseText).id);
+        if (v && v.status !== 'processing') clearInterval(interval);
+      }, 5000);
+    } else {
+      document.getElementById('uploadStatus').textContent = 'Upload failed!';
+      document.getElementById('uploadBtn').disabled = false;
+    }
+  };
+
+  xhr.send(formData);
+}
+
+async function deleteVideo(id, title) {
+  if (!confirm('Delete "' + title + '"?')) return;
+  await api('DELETE', '/api/videos/' + id);
+  await loadVideos();
+}
+
+// === ACCESS CONTROL ===
+async function openAccessModal(videoId) {
+  accessVideoId = videoId;
+  const [accessProfiles, allProfiles] = await Promise.all([
+    api('GET', '/api/access/' + videoId + '/profiles'),
+    api('GET', '/api/profiles')
+  ]);
+  const children = allProfiles.filter(p => p.type === 'child');
+  const accessIds = accessProfiles.map ? accessProfiles.map(p => p.id) : [];
+
+  document.getElementById('accessList').innerHTML = children.map(p => `
+    <label>
+      <input type="checkbox" value="${p.id}" ${accessIds.includes(p.id) ? 'checked' : ''}>
+      <span class="avatar">${p.avatar || '👶'}</span>
+      <span>${p.name}</span>
+    </label>
+  `).join('');
+  document.getElementById('accessModal').style.display = 'flex';
+}
+
+async function saveAccess() {
+  const checked = [...document.querySelectorAll('#accessList input:checked')].map(cb => cb.value);
+  await api('PUT', '/api/access/' + accessVideoId, { profileIds: checked });
+  closeModal('accessModal');
+}
+
+function closeModal(id) {
+  document.getElementById(id).style.display = 'none';
+}
+
+// Close modals on overlay click
+document.querySelectorAll('.modal-overlay').forEach(el => {
+  el.addEventListener('click', (e) => {
+    if (e.target === el) el.style.display = 'none';
+  });
+});
+</script>
+</body>
+</html>
