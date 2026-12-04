@@ -29,9 +29,9 @@ export class VideosService {
     const videoDir = path.join(VIDEOS_DIR, id);
     if (!fs.existsSync(videoDir)) fs.mkdirSync(videoDir, { recursive: true });
 
-    // Save uploaded file temporarily
-    const tempPath = path.join(videoDir, file.originalname);
-    fs.writeFileSync(tempPath, file.buffer);
+    // Save uploaded file as original
+    const originalPath = path.join(videoDir, 'original.mp4');
+    fs.writeFileSync(originalPath, file.buffer);
 
     // Create DB entry as 'processing'
     this.db.insert(videos).values({
@@ -39,13 +39,14 @@ export class VideosService {
       title,
       description: description || null,
       status: 'processing',
+      originalPath,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }).run();
 
     // Transcode in background
     const hlsOutputDir = path.join(videoDir, 'hls');
-    transcodeToHLS(tempPath, hlsOutputDir)
+    transcodeToHLS(originalPath, hlsOutputDir)
       .then(({ duration }) => {
         this.db.update(videos).set({
           hlsPath: path.join(hlsOutputDir, 'index.m3u8'),
@@ -66,8 +67,60 @@ export class VideosService {
     return { id, title, status: 'processing' };
   }
 
+  async importFromPath(sourcePath: string, title: string, description?: string) {
+    if (!fs.existsSync(sourcePath)) {
+      throw new NotFoundException('Source video file not found');
+    }
+
+    const id = uuid();
+    const videoDir = path.join(VIDEOS_DIR, id);
+    if (!fs.existsSync(videoDir)) fs.mkdirSync(videoDir, { recursive: true });
+
+    // Copy/hardlink source file into our storage as original.mp4
+    const originalPath = path.join(videoDir, 'original.mp4');
+    try {
+      // Try hardlink first to save disk space (same filesystem required)
+      fs.linkSync(sourcePath, originalPath);
+    } catch {
+      // Fallback to copy if hardlink fails (different fs or permission issue)
+      fs.copyFileSync(sourcePath, originalPath);
+    }
+
+    // Create DB entry as 'processing'
+    this.db.insert(videos).values({
+      id,
+      title,
+      description: description || null,
+      status: 'processing',
+      originalPath,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }).run();
+
+    // Transcode in background
+    const hlsOutputDir = path.join(videoDir, 'hls');
+    transcodeToHLS(originalPath, hlsOutputDir)
+      .then(({ duration }) => {
+        this.db.update(videos).set({
+          hlsPath: path.join(hlsOutputDir, 'index.m3u8'),
+          duration,
+          status: 'ready',
+          updatedAt: new Date().toISOString(),
+        }).where(eq(videos.id, id)).run();
+        console.log(`✅ Imported video ${id} transcoded (${duration}s)`);
+      })
+      .catch((err) => {
+        console.error(`❌ Imported video ${id} transcoding failed:`, err.message);
+        this.db.update(videos).set({
+          status: 'error',
+          updatedAt: new Date().toISOString(),
+        }).where(eq(videos.id, id)).run();
+      });
+
+    return { id, title, status: 'processing' };
+  }
+
   remove(id: string) {
-    const video = this.findOne(id);
     // Delete video files
     const videoDir = path.join(VIDEOS_DIR, id);
     try { fs.rmSync(videoDir, { recursive: true }); } catch {}
