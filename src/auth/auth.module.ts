@@ -7,9 +7,14 @@ import { DbModule } from '../db/db.module';
 @Module({
   imports: [
     DbModule,
-    JwtModule.register({
-      secret: process.env.JWT_SECRET || 'taizen-secret-change-me',
-      signOptions: { expiresIn: '7d' },
+    JwtModule.registerAsync({
+      useFactory: () => {
+        const secret = process.env.JWT_SECRET;
+        if (!secret) {
+          throw new Error('JWT_SECRET is not set. Copy .env.example to .env and set it.');
+        }
+        return { secret, signOptions: { expiresIn: '7d' } };
+      },
     }),
   ],
   controllers: [AuthController],

@@ -2,8 +2,13 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import * as path from 'path';
+import * as fs from 'fs';
 
 async function bootstrap() {
+  // Load secrets from .env (git-ignored). Variables already set in the environment win.
+  const envFile = path.join(__dirname, '..', '.env');
+  if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
   // CORS for admin panel and Tizen app

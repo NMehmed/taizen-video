@@ -97,11 +97,11 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif
     <p>Video streaming management</p>
     <div class="form-group">
       <label>Email</label>
-      <input type="email" id="loginEmail" value="admin@taizen.local">
+      <input type="email" id="loginEmail" placeholder="admin@taizen.local">
     </div>
     <div class="form-group">
       <label>Password</label>
-      <input type="password" id="loginPassword" value="admin123">
+      <input type="password" id="loginPassword" placeholder="Password">
     </div>
     <button class="btn btn-primary" onclick="doLogin()">Sign In</button>
     <div id="loginError" class="error"></div>
@@ -115,6 +115,7 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif
     <nav>
       <a class="active" onclick="showSection('profiles')" id="nav-profiles">👶 Profiles</a>
       <a onclick="showSection('videos')" id="nav-videos">🎬 Videos</a>
+      <a onclick="showSection('dubbing')" id="nav-dubbing">🎤 Dubbing</a>
     </nav>
     <div class="user-info">Logged in as <strong>Admin</strong></div>
   </div>
@@ -133,10 +134,25 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif
     <div id="section-videos" style="display:none">
       <div class="top-bar">
         <h1>Video Library</h1>
-        <button class="btn btn-primary btn-sm" onclick="openUploadModal()">+ Upload Video</button>
+        <div style="display:flex;gap:12px">
+          <button class="btn btn-ghost btn-sm" onclick="openScraperModal()">📤 Import from Scraper</button>
+          <button class="btn btn-primary btn-sm" onclick="openUploadModal()">+ Upload Video</button>
+        </div>
       </div>
       <div id="videosGrid" class="cards-grid"></div>
     </div>
+    <!-- Dubbing Section -->
+    <div id="section-dubbing" style="display:none">
+      <div class="top-bar">
+        <h1>AI Dubbing</h1>
+        <div style="display:flex;gap:12px">
+          <button class="btn btn-ghost btn-sm" onclick="openBulkDubModal()">📦 Bulk Dub</button>
+          <button class="btn btn-primary btn-sm" onclick="openDubModal()">+ New Dub</button>
+        </div>
+      </div>
+      <div id="dubsGrid" class="cards-grid"></div>
+    </div>
+
 
   </div>
 </div>
@@ -191,6 +207,34 @@ body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif
   </div>
 </div>
 
+<!-- Import from Scraper Modal -->
+<div id="scraperModal" class="modal-overlay" style="display:none">
+  <div class="modal" style="width:600px">
+    <h2>Import from YouTube Scraper</h2>
+    <div id="scraperLoading" style="text-align:center;padding:20px;color:var(--text-secondary)">Loading scraper videos...</div>
+    <div id="scraperList" style="max-height:300px;overflow-y:auto;margin-bottom:16px;display:none"></div>
+    <div id="scraperImportForm" style="display:none">
+      <div class="form-group">
+        <label>Title</label>
+        <input type="text" id="scraperTitle" placeholder="Video title">
+      </div>
+      <div class="form-group">
+        <label>Description</label>
+        <input type="text" id="scraperDesc" placeholder="Optional description">
+      </div>
+      <input type="hidden" id="scraperFilePath">
+    </div>
+    <div id="scraperImportProgress" style="display:none">
+      <div class="progress-bar"><div class="fill" id="scraperImportFill" style="width:0%"></div></div>
+      <p style="text-align:center;margin-top:8px;color:var(--text-secondary)" id="scraperImportStatus">Importing...</p>
+    </div>
+    <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:24px">
+      <button class="btn btn-ghost" onclick="closeModal('scraperModal')">Cancel</button>
+      <button class="btn btn-primary" id="scraperImportBtn" onclick="importScraperVideo()">Import Selected</button>
+    </div>
+  </div>
+</div>
+
 <!-- Access Control Modal -->
 <div id="accessModal" class="modal-overlay" style="display:none">
   <div class="modal">
@@ -230,8 +274,8 @@ async function api(method, path, body = null, isForm = false) {
     delete opts.headers['Content-Type'];
     opts.body = body;
   }
-  const res = await fetch(API + path, opts);
-  if (res.status === 401) { logout(); }
+  const res = await fetch(API + path, { ...opts, cache: 'no-store' });
+  if (res.status === 401) { logout(); return; }
   return res.json();
 }
 
@@ -269,6 +313,7 @@ async function showApp() {
   document.getElementById('appLayout').style.display = 'flex';
   await loadProfiles();
   await loadVideos();
+  await loadDubs();
 }
 
 function showSection(name) {
@@ -276,6 +321,7 @@ function showSection(name) {
   document.getElementById('section-' + name).style.display = 'block';
   document.querySelectorAll('.sidebar nav a').forEach(a => a.classList.remove('active'));
   document.getElementById('nav-' + name).classList.add('active');
+  if (name === 'dubbing') loadDubs();
 }
 
 // === PROFILES ===
@@ -408,15 +454,28 @@ async function uploadVideo() {
 
   xhr.onload = () => {
     if (xhr.status === 201 || xhr.status === 200) {
+      const resp = JSON.parse(xhr.responseText);
+      const videoId = resp.id;
       document.getElementById('uploadStatus').textContent = 'Upload complete! Transcoding...';
       closeModal('uploadModal');
       loadVideos();
-      // Auto-refresh to show status change
-      const interval = setInterval(async () => {
-        await loadVideos();
-        const v = videos.find(x => x.id === JSON.parse(xhr.responseText).id);
-        if (v && v.status !== 'processing') clearInterval(interval);
-      }, 5000);
+      // Poll for status change (faster initial poll, then every 5s)
+      let attempts = 0;
+      const poll = async () => {
+        try {
+          await loadVideos();
+          const v = videos.find(x => x.id === videoId);
+          if (v && v.status !== 'processing') {
+            console.log('Video ' + videoId + ' is now ' + v.status);
+            return; // done
+          }
+          attempts++;
+          if (attempts < 60) setTimeout(poll, 5000); // keep polling up to 5 min
+        } catch (e) {
+          console.error('Poll error:', e);
+        }
+      };
+      setTimeout(poll, 2000); // first check after 2s
     } else {
       document.getElementById('uploadStatus').textContent = 'Upload failed!';
       document.getElementById('uploadBtn').disabled = false;
@@ -424,6 +483,86 @@ async function uploadVideo() {
   };
 
   xhr.send(formData);
+}
+
+// === SCRAPER IMPORT ===
+let scraperVideos = [];
+let selectedScraperIdx = -1;
+
+async function openScraperModal() {
+  document.getElementById('scraperModal').style.display = 'flex';
+  document.getElementById('scraperLoading').style.display = 'block';
+  document.getElementById('scraperList').style.display = 'none';
+  document.getElementById('scraperImportForm').style.display = 'none';
+  document.getElementById('scraperImportProgress').style.display = 'none';
+  document.getElementById('scraperImportBtn').disabled = false;
+  selectedScraperIdx = -1;
+  await loadScraperVideos();
+}
+
+async function loadScraperVideos() {
+  try {
+    const data = await api('GET', '/api/videos/scraper-list');
+    scraperVideos = data.videos || [];
+    document.getElementById('scraperLoading').style.display = 'none';
+    const listEl = document.getElementById('scraperList');
+    if (scraperVideos.length === 0) {
+      listEl.innerHTML = '<div class="empty-state" style="padding:20px"><div class="icon">📤</div><p>No completed scraper videos found.</p></div>';
+    } else {
+      listEl.innerHTML = scraperVideos.map((v, i) => `
+        <div class="scraper-item" data-idx="${i}" onclick="selectScraperVideo(${i})" style="padding:12px;background:var(--bg-primary);border-radius:8px;margin-bottom:8px;cursor:pointer;border:2px solid transparent;transition:border-color .2s">
+          <div style="font-weight:600;margin-bottom:4px">${v.title}</div>
+          <div style="font-size:.85rem;color:var(--text-secondary)">${v.channelTitle || 'Unknown channel'} · ${v.duration || ''}</div>
+        </div>
+      `).join('');
+    }
+    listEl.style.display = 'block';
+  } catch (e) {
+    document.getElementById('scraperLoading').textContent = 'Failed to load scraper videos';
+  }
+}
+
+function selectScraperVideo(idx) {
+  selectedScraperIdx = idx;
+  document.querySelectorAll('.scraper-item').forEach((el, i) => {
+    el.style.borderColor = i === idx ? 'var(--accent)' : 'transparent';
+  });
+  const v = scraperVideos[idx];
+  document.getElementById('scraperTitle').value = v.title || '';
+  document.getElementById('scraperDesc').value = v.description || '';
+  document.getElementById('scraperFilePath').value = v.filePath || '';
+  document.getElementById('scraperImportForm').style.display = 'block';
+}
+
+async function importScraperVideo() {
+  if (selectedScraperIdx < 0) { alert('Please select a video from the list'); return; }
+  const title = document.getElementById('scraperTitle').value.trim();
+  const description = document.getElementById('scraperDesc').value.trim();
+  const sourcePath = document.getElementById('scraperFilePath').value;
+  if (!title) { alert('Title is required'); return; }
+
+  document.getElementById('scraperImportProgress').style.display = 'block';
+  document.getElementById('scraperImportBtn').disabled = true;
+  document.getElementById('scraperImportStatus').textContent = 'Importing and transcoding...';
+  document.getElementById('scraperImportFill').style.width = '30%';
+
+  try {
+    const resp = await api('POST', '/api/videos/import', { sourcePath, title, description });
+    if (resp.error) {
+      alert(resp.error);
+      document.getElementById('scraperImportBtn').disabled = false;
+      return;
+    }
+    document.getElementById('scraperImportFill').style.width = '100%';
+    document.getElementById('scraperImportStatus').textContent = 'Import started! Transcoding in background...';
+    setTimeout(() => {
+      closeModal('scraperModal');
+      loadVideos();
+    }, 1200);
+  } catch (e) {
+    document.getElementById('scraperImportStatus').textContent = 'Import failed!';
+    document.getElementById('scraperImportBtn').disabled = false;
+  }
 }
 
 async function deleteVideo(id, title) {
@@ -468,6 +607,385 @@ document.querySelectorAll('.modal-overlay').forEach(el => {
     if (e.target === el) el.style.display = 'none';
   });
 });
+
+// === DUBBING ===
+let dubs = [];
+
+async function loadDubs() {
+  dubs = await api('GET', '/api/dubbing');
+  renderDubs();
+}
+
+function renderDubs() {
+  const grid = document.getElementById('dubsGrid');
+  if (dubs.length === 0) {
+    grid.innerHTML = '<div class="empty-state"><div class="icon">🎤</div><p>No dubbing jobs yet. Create a new dub to get started.</p></div>';
+    return;
+  }
+  grid.innerHTML = dubs.map(d => {
+    const statusColors = {
+      queued: '#94a3b8',
+      dubbing: '#a78bfa',
+      downloading: '#3b82f6',
+      transcoding: '#f59e0b',
+      ready: '#22c55e',
+      error: '#ef4444'
+    };
+    const color = statusColors[d.status] || '#94a3b8';
+    const sourceTitle = videos.find(v => v.id === d.sourceVideoId)?.title || d.sourceVideoId;
+    return `
+    <div class="card video-card">
+      <span class="status-badge" style="background:${color}22;color:${color}">${d.status} ${d.progress}%</span>
+      <h3>${sourceTitle}</h3>
+      <div class="meta">Target: <strong>${d.targetLang.toUpperCase()}</strong></div>
+      ${d.errorMessage ? '<div style="color:var(--danger);font-size:.8rem;margin-top:4px">' + d.errorMessage + '</div>' : ''}
+      <div class="actions" style="margin-top:12px">
+        <button class="btn btn-ghost btn-sm" onclick="deleteDub('${d.id}')">Delete</button>
+      </div>
+    </div>
+  `;
+  }).join('');
+}
+
+function openDubModal() {
+  const select = document.getElementById('dubVideoId');
+  select.innerHTML = '<option value="">Select a video...</option>' +
+    videos.filter(v => v.status === 'ready').map(v => `<option value="${v.id}">${v.title}</option>`).join('');
+  document.getElementById('dubTargetLang').value = 'bg';
+  document.getElementById('dubSourceLang').value = 'auto';
+  document.getElementById('dubNumSpeakers').value = '0';
+  document.getElementById('dubStartTime').value = '';
+  document.getElementById('dubEndTime').value = '';
+  document.getElementById('dubMode').value = 'automatic';
+  document.getElementById('dubWatermark').checked = false;
+  document.getElementById('dubHighestRes').checked = false;
+  document.getElementById('dubDropBg').checked = false;
+  document.getElementById('dubProfanity').checked = false;
+  document.getElementById('dubStudio').checked = false;
+  document.getElementById('dubDisableClone').checked = false;
+  document.getElementById('dubProgress').style.display = 'none';
+  document.getElementById('dubBtn').disabled = false;
+  document.getElementById('dubModal').style.display = 'flex';
+}
+
+async function saveDub() {
+  const videoId = document.getElementById('dubVideoId').value;
+  const targetLang = document.getElementById('dubTargetLang').value;
+  if (!videoId || !targetLang) { alert('Please select a video and target language'); return; }
+
+  const options = {
+    sourceLang: document.getElementById('dubSourceLang').value,
+    numSpeakers: parseInt(document.getElementById('dubNumSpeakers').value) || 0,
+    watermark: document.getElementById('dubWatermark').checked,
+    highestResolution: document.getElementById('dubHighestRes').checked,
+    dropBackgroundAudio: document.getElementById('dubDropBg').checked,
+    useProfanityFilter: document.getElementById('dubProfanity').checked,
+    dubbingStudio: document.getElementById('dubStudio').checked,
+    disableVoiceCloning: document.getElementById('dubDisableClone').checked,
+    mode: document.getElementById('dubMode').value,
+  };
+  const startTime = document.getElementById('dubStartTime').value;
+  const endTime = document.getElementById('dubEndTime').value;
+  if (startTime) options.startTime = parseInt(startTime);
+  if (endTime) options.endTime = parseInt(endTime);
+
+  document.getElementById('dubProgress').style.display = 'block';
+  document.getElementById('dubFill').style.width = '10%';
+  document.getElementById('dubStatus').textContent = 'Submitting to ElevenLabs...';
+  document.getElementById('dubBtn').disabled = true;
+
+  try {
+    const resp = await api('POST', '/api/dubbing', { videoId, targetLang, options });
+    if (resp.error) {
+      alert(resp.error);
+      document.getElementById('dubBtn').disabled = false;
+      return;
+    }
+    document.getElementById('dubFill').style.width = '100%';
+    document.getElementById('dubStatus').textContent = 'Dubbing job started!';
+    setTimeout(() => {
+      closeModal('dubModal');
+      loadDubs();
+    }, 1000);
+  } catch (e) {
+    document.getElementById('dubStatus').textContent = 'Failed to start dubbing';
+    document.getElementById('dubBtn').disabled = false;
+  }
+}
+
+function openBulkDubModal() {
+  const list = document.getElementById('bulkDubVideoList');
+  const readyVideos = videos.filter(v => v.status === 'ready');
+  if (readyVideos.length === 0) {
+    list.innerHTML = '<div style="padding:12px;color:var(--text-secondary);font-size:.9rem">No ready videos available for dubbing.</div>';
+  } else {
+    list.innerHTML = readyVideos.map(v => `
+      <label style="display:flex;align-items:center;gap:8px;padding:6px 0;cursor:pointer;font-size:.9rem">
+        <input type="checkbox" value="${v.id}" class="bulk-dub-vid">
+        <span>${v.title}</span>
+      </label>
+    `).join('');
+  }
+  // Reset checkboxes
+  document.querySelectorAll('#bulkDubLangList input').forEach(cb => cb.checked = false);
+  document.getElementById('bulkDubSourceLang').value = 'auto';
+  document.getElementById('bulkDubNumSpeakers').value = '0';
+  document.getElementById('bulkDubStartTime').value = '';
+  document.getElementById('bulkDubEndTime').value = '';
+  document.getElementById('bulkDubMode').value = 'automatic';
+  document.getElementById('bulkDubWatermark').checked = false;
+  document.getElementById('bulkDubHighestRes').checked = false;
+  document.getElementById('bulkDubDropBg').checked = false;
+  document.getElementById('bulkDubProfanity').checked = false;
+  document.getElementById('bulkDubStudio').checked = false;
+  document.getElementById('bulkDubDisableClone').checked = false;
+  document.getElementById('bulkDubProgress').style.display = 'none';
+  document.getElementById('bulkDubBtn').disabled = false;
+  document.getElementById('bulkDubModal').style.display = 'flex';
+}
+
+async function saveBulkDubs() {
+  const videoIds = [...document.querySelectorAll('.bulk-dub-vid:checked')].map(cb => cb.value);
+  const targetLangs = [...document.querySelectorAll('#bulkDubLangList input:checked')].map(cb => cb.value);
+
+  if (videoIds.length === 0) { alert('Select at least one video'); return; }
+  if (targetLangs.length === 0) { alert('Select at least one target language'); return; }
+
+  const options = {
+    sourceLang: document.getElementById('bulkDubSourceLang').value,
+    numSpeakers: parseInt(document.getElementById('bulkDubNumSpeakers').value) || 0,
+    watermark: document.getElementById('bulkDubWatermark').checked,
+    highestResolution: document.getElementById('bulkDubHighestRes').checked,
+    dropBackgroundAudio: document.getElementById('bulkDubDropBg').checked,
+    useProfanityFilter: document.getElementById('bulkDubProfanity').checked,
+    dubbingStudio: document.getElementById('bulkDubStudio').checked,
+    disableVoiceCloning: document.getElementById('bulkDubDisableClone').checked,
+    mode: document.getElementById('bulkDubMode').value,
+  };
+  const startTime = document.getElementById('bulkDubStartTime').value;
+  const endTime = document.getElementById('bulkDubEndTime').value;
+  if (startTime) options.startTime = parseInt(startTime);
+  if (endTime) options.endTime = parseInt(endTime);
+
+  document.getElementById('bulkDubProgress').style.display = 'block';
+  document.getElementById('bulkDubFill').style.width = '50%';
+  document.getElementById('bulkDubStatus').textContent = 'Creating ' + (videoIds.length * targetLangs.length) + ' dubbing jobs...';
+  document.getElementById('bulkDubBtn').disabled = true;
+
+  try {
+    const resp = await api('POST', '/api/dubbing/bulk', { videoIds, targetLangs, options });
+    if (resp.error) {
+      alert(resp.error);
+      document.getElementById('bulkDubBtn').disabled = false;
+      return;
+    }
+    document.getElementById('bulkDubFill').style.width = '100%';
+    document.getElementById('bulkDubStatus').textContent = 'Bulk dubbing started!';
+    setTimeout(() => {
+      closeModal('bulkDubModal');
+      loadDubs();
+    }, 1200);
+  } catch (e) {
+    document.getElementById('bulkDubStatus').textContent = 'Bulk dubbing failed!';
+    document.getElementById('bulkDubBtn').disabled = false;
+  }
+}
+
+async function deleteDub(id) {
+  if (!confirm('Delete this dubbing job?')) return;
+  await api('DELETE', '/api/dubbing/' + id);
+  await loadDubs();
+}
+
+// Poll dubs when viewing dubbing section
+setInterval(() => {
+  if (document.getElementById('section-dubbing')?.style.display !== 'none') {
+    loadDubs();
+  }
+}, 8000);
+
 </script>
+
+<!-- Dubbing Modal -->
+<div id="dubModal" class="modal-overlay" style="display:none">
+  <div class="modal" style="width:560px">
+    <h2>New Dub</h2>
+    <div class="form-group">
+      <label>Source Video</label>
+      <select id="dubVideoId" style="width:100%;padding:12px 16px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:1rem;outline:none">
+        <option value="">Select a video...</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Target Language</label>
+      <select id="dubTargetLang" style="width:100%;padding:12px 16px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:1rem;outline:none">
+        <option value="bg">Bulgarian (bg)</option>
+        <option value="es">Spanish (es)</option>
+        <option value="fr">French (fr)</option>
+        <option value="de">German (de)</option>
+        <option value="it">Italian (it)</option>
+        <option value="pt">Portuguese (pt)</option>
+        <option value="ru">Russian (ru)</option>
+        <option value="tr">Turkish (tr)</option>
+        <option value="hi">Hindi (hi)</option>
+        <option value="zh">Chinese (zh)</option>
+        <option value="ja">Japanese (ja)</option>
+        <option value="ko">Korean (ko)</option>
+        <option value="ar">Arabic (ar)</option>
+        <option value="pl">Polish (pl)</option>
+        <option value="nl">Dutch (nl)</option>
+        <option value="ro">Romanian (ro)</option>
+      </select>
+    </div>
+    <details style="margin-bottom:16px">
+      <summary style="cursor:pointer;color:var(--text-secondary);font-size:.9rem">Advanced Options</summary>
+      <div style="margin-top:12px;display:flex;flex-direction:column;gap:12px">
+        <div class="form-group" style="margin-bottom:0">
+          <label>Source Language</label>
+          <select id="dubSourceLang" style="width:100%;padding:10px 14px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:.9rem;outline:none">
+            <option value="auto">Auto-detect</option>
+            <option value="en">English (en)</option>
+            <option value="bg">Bulgarian (bg)</option>
+            <option value="es">Spanish (es)</option>
+            <option value="fr">French (fr)</option>
+            <option value="de">German (de)</option>
+            <option value="it">Italian (it)</option>
+            <option value="ru">Russian (ru)</option>
+          </select>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="form-group" style="margin-bottom:0">
+            <label>Num Speakers</label>
+            <input type="number" id="dubNumSpeakers" value="0" min="0" style="width:100%;padding:10px 14px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:.9rem;outline:none">
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label>Start Time (sec)</label>
+            <input type="number" id="dubStartTime" placeholder="0" min="0" style="width:100%;padding:10px 14px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:.9rem;outline:none">
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="form-group" style="margin-bottom:0">
+            <label>End Time (sec)</label>
+            <input type="number" id="dubEndTime" placeholder="optional" min="0" style="width:100%;padding:10px 14px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:.9rem;outline:none">
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label>Mode</label>
+            <select id="dubMode" style="width:100%;padding:10px 14px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:.9rem;outline:none">
+              <option value="automatic">automatic</option>
+              <option value="manual">manual</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:12px">
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="dubWatermark"> Watermark</label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="dubHighestRes"> Highest Resolution</label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="dubDropBg"> Drop Background Audio</label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="dubProfanity"> Profanity Filter</label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="dubStudio"> Dubbing Studio</label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="dubDisableClone"> Disable Voice Cloning</label>
+        </div>
+      </div>
+    </details>
+    <div id="dubProgress" style="display:none">
+      <div class="progress-bar"><div class="fill" id="dubFill" style="width:0%"></div></div>
+      <p style="text-align:center;margin-top:8px;color:var(--text-secondary)" id="dubStatus">Starting dub...</p>
+    </div>
+    <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:24px">
+      <button class="btn btn-ghost" onclick="closeModal('dubModal')">Cancel</button>
+      <button class="btn btn-primary" id="dubBtn" onclick="saveDub()">Start Dubbing</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bulk Dubbing Modal -->
+<div id="bulkDubModal" class="modal-overlay" style="display:none">
+  <div class="modal" style="width:600px">
+    <h2>Bulk Dub</h2>
+    <p style="color:var(--text-secondary);margin-bottom:12px;font-size:.9rem">Select videos and target languages. Each video will be dubbed into each selected language.</p>
+    <div class="form-group">
+      <label>Select Videos</label>
+      <div id="bulkDubVideoList" style="max-height:180px;overflow-y:auto;background:var(--bg-primary);border-radius:8px;padding:8px"></div>
+    </div>
+    <div class="form-group">
+      <label>Target Languages (check all that apply)</label>
+      <div id="bulkDubLangList" style="display:flex;flex-wrap:wrap;gap:10px;background:var(--bg-primary);border-radius:8px;padding:12px">
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="bg"> Bulgarian</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="es"> Spanish</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="fr"> French</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="de"> German</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="it"> Italian</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="pt"> Portuguese</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="ru"> Russian</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="tr"> Turkish</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="hi"> Hindi</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="zh"> Chinese</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="ja"> Japanese</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="ko"> Korean</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="ar"> Arabic</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="pl"> Polish</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="nl"> Dutch</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:.85rem"><input type="checkbox" value="ro"> Romanian</label>
+      </div>
+    </div>
+    <details style="margin-bottom:16px">
+      <summary style="cursor:pointer;color:var(--text-secondary);font-size:.9rem">Advanced Options</summary>
+      <div style="margin-top:12px;display:flex;flex-direction:column;gap:12px">
+        <div class="form-group" style="margin-bottom:0">
+          <label>Source Language</label>
+          <select id="bulkDubSourceLang" style="width:100%;padding:10px 14px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:.9rem;outline:none">
+            <option value="auto">Auto-detect</option>
+            <option value="en">English (en)</option>
+            <option value="bg">Bulgarian (bg)</option>
+            <option value="es">Spanish (es)</option>
+            <option value="fr">French (fr)</option>
+            <option value="de">German (de)</option>
+            <option value="it">Italian (it)</option>
+            <option value="ru">Russian (ru)</option>
+          </select>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="form-group" style="margin-bottom:0">
+            <label>Num Speakers</label>
+            <input type="number" id="bulkDubNumSpeakers" value="0" min="0" style="width:100%;padding:10px 14px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:.9rem;outline:none">
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label>Start Time (sec)</label>
+            <input type="number" id="bulkDubStartTime" placeholder="0" min="0" style="width:100%;padding:10px 14px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:.9rem;outline:none">
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="form-group" style="margin-bottom:0">
+            <label>End Time (sec)</label>
+            <input type="number" id="bulkDubEndTime" placeholder="optional" min="0" style="width:100%;padding:10px 14px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:.9rem;outline:none">
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label>Mode</label>
+            <select id="bulkDubMode" style="width:100%;padding:10px 14px;background:var(--bg-primary);border:1px solid #334155;border-radius:8px;color:var(--text-primary);font-size:.9rem;outline:none">
+              <option value="automatic">automatic</option>
+              <option value="manual">manual</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:12px">
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="bulkDubWatermark"> Watermark</label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="bulkDubHighestRes"> Highest Resolution</label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="bulkDubDropBg"> Drop Background Audio</label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="bulkDubProfanity"> Profanity Filter</label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="bulkDubStudio"> Dubbing Studio</label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:.85rem"><input type="checkbox" id="bulkDubDisableClone"> Disable Voice Cloning</label>
+        </div>
+      </div>
+    </details>
+    <div id="bulkDubProgress" style="display:none">
+      <div class="progress-bar"><div class="fill" id="bulkDubFill" style="width:0%"></div></div>
+      <p style="text-align:center;margin-top:8px;color:var(--text-secondary)" id="bulkDubStatus">Creating dubbing jobs...</p>
+    </div>
+    <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:24px">
+      <button class="btn btn-ghost" onclick="closeModal('bulkDubModal')">Cancel</button>
+      <button class="btn btn-primary" id="bulkDubBtn" onclick="saveBulkDubs()">Start Bulk Dubbing</button>
+    </div>
+  </div>
+</div>
+
 </body>
 </html>

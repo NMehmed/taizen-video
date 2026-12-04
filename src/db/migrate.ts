@@ -37,6 +37,24 @@ sqlite.exec(`
     created_at TEXT NOT NULL,
     UNIQUE(video_id, profile_id)
   );
+
+  CREATE TABLE IF NOT EXISTS dubs (
+    id TEXT PRIMARY KEY,
+    source_video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    dubbed_video_id TEXT REFERENCES videos(id) ON DELETE SET NULL,
+    target_lang TEXT NOT NULL,
+    source_lang TEXT,
+    status TEXT NOT NULL DEFAULT 'queued',
+    dubbing_id TEXT,
+    progress INTEGER DEFAULT 0,
+    error_message TEXT,
+    hls_path TEXT,
+    original_path TEXT,
+    duration INTEGER,
+    options TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 console.log('Tables created successfully');

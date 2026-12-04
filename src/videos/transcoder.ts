@@ -41,8 +41,6 @@ export function transcodeToHLS(inputPath: string, outputDir: string): Promise<{ 
           reject(new Error(`ffmpeg failed: ${stderr.slice(-500)}`));
           return;
         }
-        // Remove original file to save space
-        try { fs.unlinkSync(inputPath); } catch {}
         resolve({ hlsPath, duration });
       });
     });
